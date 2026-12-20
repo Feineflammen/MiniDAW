@@ -35,6 +35,7 @@ jobs:
         with:
           name: hash-${{ matrix.durchlauf }}
           path: hash.txt
+          retention-days: 1
 
   vergleich:
     needs: bau

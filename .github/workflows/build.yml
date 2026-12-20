@@ -1,5 +1,12 @@
 name: build
+# Bei jedem Pull Request: bauen, testen, Screenshots.
+# Bei jedem Push auf main zusaetzlich automatisch eine GitHub-Release
+# build<Nummer> mit minidaw.exe. Fester Download-Link:
+# https://github.com/Feineflammen/MiniDAW/releases/latest/download/minidaw.exe
 on: [push, pull_request]
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -48,12 +55,14 @@ jobs:
             for ($i = 0; $i -lt $b.Length; $i += 200) { Write-Output ("$($pair[1]):" + $b.Substring($i, [Math]::Min(200, $b.Length - $i))) }
           }
       - name: Pruefsumme der Programmdatei
+        id: hash
         shell: pwsh
         run: |
           $h = (Get-FileHash build\Release\minidaw.exe -Algorithm SHA256).Hash
           Write-Output "SHA256 minidaw.exe: $h"
           "SHA-256 von minidaw.exe: ``$h``" >> $env:GITHUB_STEP_SUMMARY
-          # Liegt eine fertige exe im Repository, muss sie genau diesem Build entsprechen.
+          "sha256=$h" >> $env:GITHUB_OUTPUT
+          # Liegt noch eine fertige exe im Repository, muss sie genau diesem Build entsprechen.
           if (Test-Path bin\minidaw.exe) {
             $c = (Get-FileHash bin\minidaw.exe -Algorithm SHA256).Hash
             if ($c -eq $h) { Write-Output "bin\minidaw.exe entspricht dem Quellcode." }
@@ -63,6 +72,7 @@ jobs:
         with:
           name: minidaw
           path: build/Release/minidaw.exe
+          retention-days: 1
       - uses: actions/upload-artifact@v6
         with:
           name: screenshot
@@ -81,3 +91,18 @@ jobs:
             gate.png
             chorus.png
             controller.png
+          retention-days: 1
+      - name: Release veroeffentlichen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          MiniDAW fuer Windows 10/11, 64 Bit. ``minidaw.exe`` herunterladen und starten, eine Installation ist nicht noetig.
+
+          SHA-256: ``${{ steps.hash.outputs.sha256 }}`` (pruefen in PowerShell mit ``Get-FileHash minidaw.exe``)
+
+          Automatisch gebaut aus Commit ${{ github.sha }}. Browser und Windows warnen beim Herunterladen, weil die Datei nicht signiert und weitgehend unbekannt ist.
+          "@
+          gh release create "build${{ github.run_number }}" build/Release/minidaw.exe --target "${{ github.sha }}" --latest --title "MiniDAW (Build ${{ github.run_number }})" --notes $notes
